@@ -177,6 +177,8 @@ def home():
 
 @app.route("/login")
 def login():
+   @app.route("/login")
+def login():
     state = secrets.token_urlsafe(24)
     session["oauth_state"] = state
 
@@ -184,7 +186,8 @@ def login():
         "response_type": "code",
         "client_id": CLIENT_ID,
         "redirect_uri": REDIRECT_URI,
-        "state": state
+        "state": state,
+        "scope": "daily heartrate personal workout session"
     }
 
     return redirect(AUTH_URL + "?" + urlencode(params))
@@ -238,23 +241,30 @@ def sync():
         results = {}
 
         for collection in COLLECTIONS:
-            records = fetch_collection(
-                collection,
-                start_date.isoformat(),
-                end_date.isoformat()
-            )
-            save_records(collection, records)
-            results[collection] = len(records)
+            def fetch_collection(name, start_date, end_date):
+    token = valid_access_token()
 
-        return jsonify({
-            "status": "success",
-            "period": {
-                "from": start_date.isoformat(),
-                "to": end_date.isoformat()
-            },
-            "records_saved": results
-        })
+    response = requests.get(
+        f"{API_URL}/usercollection/{name}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "User-Agent": "YevgeniyOuraTracker/1.0"
+        },
+        params={
+            "start_date": start_date,
+            "end_date": end_date
+        },
+        timeout=30
+    )
 
+    if response.status_code == 401:
+        raise RuntimeError(
+            f"Oura rejected access token for {name}. "
+            "Reconnect Oura and authorize the requested scopes."
+        )
+
+    response.raise_for_status()
+    return response.json().get("data", [])
     except Exception as e:
         app.logger.exception("Oura synchronization failed")
         return jsonify({
