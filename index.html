@@ -1,19 +1,107 @@
-
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Yevgeniy Oura Health Tracker</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yevgeniy Oura Health Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root{--bg:#0d1722;--panel:#172432;--panel2:#1c2c3b;--text:#edf3f4;--muted:#9eb0bc;--mint:#a8d6c2;--line:#2a3d4d;--amber:#e7c58b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:26px max(22px,calc((100vw - 1440px)/2));display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:20px}
+h1{font-size:25px;margin:0 0 5px}h2{font-size:17px;margin:0 0 18px}.sub,.muted{color:var(--muted);font-size:13px}
+.actions{display:flex;gap:9px;flex-wrap:wrap}button,a.btn{background:var(--mint);color:#10251c;border:0;border-radius:9px;padding:10px 14px;font-weight:700;text-decoration:none;cursor:pointer;font-size:13px}
+button.secondary,a.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+main{max-width:1440px;margin:auto;padding:24px 22px 50px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+select{background:var(--panel);color:var(--text);border:1px solid var(--line);padding:10px;border-radius:8px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;min-width:0}
+.metric .name{color:var(--muted);font-size:13px}.metric .value{font-size:28px;font-weight:700;margin:10px 0 5px}.metric .hint{font-size:12px;color:var(--muted)}
+.two{display:grid;grid-template-columns:1.35fr 1fr;gap:14px;margin-top:14px}.chart{height:270px;position:relative}.wide{margin-top:14px}
+.status{font-size:12px;color:var(--mint)}.error{color:#ff9c9c}.collections{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.collection{padding:12px;background:var(--panel2);border-radius:10px}.collection b{display:block;font-size:20px;margin-top:5px}
+.insights{line-height:1.6;color:#d8e2e6}.insights li{margin:7px 0}.footer{margin-top:18px;color:var(--muted);font-size:12px;line-height:1.6}
+@media(max-width:950px){.grid{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}.collections{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:540px){header{align-items:flex-start;flex-direction:column}.grid{grid-template-columns:1fr 1fr}.metric .value{font-size:22px}main{padding:16px 12px}.card{padding:14px}}
+</style>
 </head>
 <body>
-  <h1>Yevgeniy Oura Health Tracker</h1>
-  <p>Personal health and sleep data analytics.</p>
-  <p>This application analyzes personal Oura data:
-  sleep, heart rate, HRV, activity and recovery.</p>
-  <p>
-    <a href="privacy.html">Privacy Policy</a> |
-    <a href="terms.html">Terms of Service</a>
-  </p>
-</body>
-</html>
+<header><div><h1>Yevgeniy Oura Health Tracker</h1><div class="sub">Персональная аналитика сна, восстановления, активности и сердечного ритма</div></div>
+<div class="actions"><button class="secondary" onclick="connectOura()">Подключить Oura</button><button onclick="syncData()">Синхронизировать</button><a class="btn secondary" href="/logout">Выйти</a></div></header>
+<main>
+<div class="toolbar"><div><b>Обзор здоровья</b><div class="sub" id="updated">Загрузка данных…</div></div>
+<div><label class="muted" for="period">Период </label><select id="period" onchange="loadDashboard()"><option value="7">7 дней</option><option value="30" selected>30 дней</option><option value="90">90 дней</option><option value="365">1 год</option></select></div></div>
+<div id="notice" class="muted" style="margin-bottom:12px"></div>
+<section class="grid">
+<div class="card metric"><div class="name">Средняя оценка сна</div><div class="value" id="sleepScore">—</div><div class="hint">Oura Sleep Score / 100</div></div>
+<div class="card metric"><div class="name">Средняя готовность</div><div class="value" id="readinessScore">—</div><div class="hint">Readiness Score / 100</div></div>
+<div class="card metric"><div class="name">Средняя активность</div><div class="value" id="activityScore">—</div><div class="hint">Activity Score / 100</div></div>
+<div class="card metric"><div class="name">Средний пульс</div><div class="value" id="restingHr">—</div><div class="hint">BPM; по доступным данным Oura</div></div>
+</section>
+<section class="two">
+<div class="card"><h2>Сон и восстановление</h2><div class="chart"><canvas id="scoresChart"></canvas></div></div>
+<div class="card"><h2>Пульс: динамика</h2><div class="chart"><canvas id="hrChart"></canvas></div></div>
+</section>
+<section class="two">
+<div class="card"><h2>Активность и тренировки</h2><div class="chart"><canvas id="activityChart"></canvas></div></div>
+<div class="card"><h2>Данные в базе</h2><div class="collections" id="collections"><div class="muted">Загрузка…</div></div></div>
+</section>
+<section class="wide card"><h2>Персональные наблюдения</h2><ul class="insights" id="insights"><li>После загрузки данных здесь появятся описательные наблюдения.</li></ul>
+<div class="footer">Это информационная аналитика данных Oura, а не медицинская диагностика. Оценки и тенденции следует интерпретировать вместе с самочувствием и контекстом нагрузок.</div></section>
+</main>
+<script>
+let charts={};
+const labels={daily_sleep:"Сон",daily_readiness:"Готовность",daily_activity:"Активность",sleep:"Детали сна",workout:"Тренировки",session:"Сессии",heartrate:"Пульс",daily_stress:"Стресс",spo2:"SpO₂",sleep_time:"Время сна",rest_mode_period:"Режим отдыха"};
+function num(v){return typeof v==="number"&&Number.isFinite(v)?v:null}
+function avg(a){let x=a.filter(v=>v!==null);return x.length?x.reduce((p,c)=>p+c,0)/x.length:null}
+function fmt(v,d=0){return v===null||v===undefined?"—":Number(v).toFixed(d)}
+function dateKey(r){let d=r.day||r.timestamp||r.start_datetime||r.record_date||"";return String(d).slice(0,10)}
+function score(r){return num(r.score??r.readiness_score??r.sleep_score??r.activity_score)}
+function makeChart(id,type,labels,data,datasetsLabel){
+ if(charts[id])charts[id].destroy();
+ charts[id]=new Chart(document.getElementById(id),{type,data:{labels,datasets:[{label:datasetsLabel,data,borderColor:"#a8d6c2",backgroundColor:type==="bar"?"rgba(168,214,194,.65)":"rgba(168,214,194,.12)",borderWidth:2,tension:.28,fill:type==="line",spanGaps:true}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#dce7e8"}}},scales:{x:{ticks:{color:"#9eb0bc",maxRotation:0},grid:{color:"#2a3d4d"}},y:{ticks:{color:"#9eb0bc"},grid:{color:"#2a3d4d"}}}}});
+}
+function groupDaily(records){let m={};records.forEach(r=>{let d=dateKey(r);if(d)m[d]=r.data});return Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0]))}
+async function loadDashboard(){
+ const days=document.getElementById("period").value;
+ document.getElementById("notice").textContent="Получаем сохранённые данные…";
+ const [res,sum]=await Promise.all([fetch(`/api/data?days=${days}`),fetch("/api/summary")]);
+ const payload=await res.json(), summary=await sum.json(), rows=payload.records||[];
+ const by={};rows.forEach(x=>(by[x.collection]??=[]).push(x.data));
+ const sleep=groupDaily((by.daily_sleep||[]).map(data=>({data,day:data.day})));
+ const ready=groupDaily((by.daily_readiness||[]).map(data=>({data,day:data.day})));
+ const activity=groupDaily((by.daily_activity||[]).map(data=>({data,day:data.day})));
+ const sVals=sleep.map(x=>score(x[1])),rVals=ready.map(x=>score(x[1])),aVals=activity.map(x=>score(x[1]));
+ document.getElementById("sleepScore").textContent=fmt(avg(sVals),0);
+ document.getElementById("readinessScore").textContent=fmt(avg(rVals),0);
+ document.getElementById("activityScore").textContent=fmt(avg(aVals),0);
+ const hrs=(by.heartrate||[]).map(x=>num(x.bpm)).filter(x=>x!==null);
+ document.getElementById("restingHr").textContent=hrs.length?fmt(avg(hrs),0)+" bpm":"—";
+ const allDates=[...new Set([...sleep,...ready,...activity].map(x=>x[0]))].sort();
+ const mapVals=(arr)=>Object.fromEntries(arr.map(x=>[x[0],score(x[1])]));
+ const sm=mapVals(sleep),rm=mapVals(ready);
+ makeChart("scoresChart","line",allDates.map(x=>x.slice(5)),allDates.map(x=>rm[x]??sm[x]),"Оценка (readiness / sleep)");
+ const hrRows=(by.heartrate||[]).slice(-500);
+ const hrByDay={};hrRows.forEach(x=>{let d=String(x.timestamp||"").slice(0,10);if(d)(hrByDay[d]??=[]).push(num(x.bpm))});
+ const hrDates=Object.keys(hrByDay).sort();
+ makeChart("hrChart","line",hrDates.map(x=>x.slice(5)),hrDates.map(x=>avg(hrByDay[x])),"Средний измеренный пульс, BPM");
+ makeChart("activityChart","bar",activity.map(x=>x[0].slice(5)),activity.map(x=>score(x[1])),"Activity Score");
+ const col=document.getElementById("collections");col.innerHTML="";
+ (summary.collections||[]).forEach(x=>{let d=document.createElement("div");d.className="collection";d.innerHTML=`<span class="muted">${labels[x.collection]||x.collection}</span><b>${x.records}</b>`;col.appendChild(d)});
+ const insights=[];
+ if(rVals.length){let last=rVals[rVals.length-1],mean=avg(rVals);insights.push(`Последняя оценка готовности: ${fmt(last)}; среднее за выбранный период: ${fmt(mean)}.`)}
+ if(sVals.length)insights.push(`Средняя оценка сна за период: ${fmt(avg(sVals))}. Для оценки качества сна дополнительно важно смотреть длительность, эффективность, регулярность и стадии сна.`);
+ if(hrs.length)insights.push(`В выборке ${hrs.length} измерений пульса; среднее значение всех доступных измерений — ${fmt(avg(hrs),0)} уд/мин. Это не обязательно resting heart rate: данные могут включать тренировки и дневные измерения.`);
+ if((by.workout||[]).length)insights.push(`Сохранено тренировок: ${(by.workout||[]).length}. При анализе нагрузки будем сопоставлять тренировки с readiness и сном.`);
+ if(!rows.length)insights.push("Пока нет сохранённых данных за выбранный период. Нажми «Синхронизировать».");
+ document.getElementById("insights").innerHTML=insights.map(x=>`<li>${x}</li>`).join("");
+ document.getElementById("updated").textContent=`Записей за ${days} дней: ${payload.count}. Последнее обновление базы: ${summary.last_sync?new Date(summary.last_sync).toLocaleString("ru-RU"):"нет данных"}.`;
+ document.getElementById("notice").textContent=summary.oura_connected?"Oura подключена · данные загружены из личной базы":"Oura ещё не подключена";
+}
+async function syncData(){
+ const days=document.getElementById("period").value;const n=document.getElementById("notice");n.textContent="Синхронизация с Oura…";
+ try{let r=await fetch(`/sync?days=${days}`);let j=await r.json();n.textContent=`Синхронизация: ${j.status}. ${Object.entries(j.records_saved||{}).map(([k,v])=>`${labels[k]||k}: ${v}`).join(" · ")}`+(Object.keys(j.errors||{}).length?` Ошибки: ${Object.entries(j.errors).map(([k,v])=>`${k}: ${v}`).join(" | ")}`:"");await loadDashboard()}
+ catch(e){n.textContent="Ошибка синхронизации: "+e.message}
+}
+function connectOura(){location.href="/login/oura"}
+loadDashboard().catch(e=>document.getElementById("notice").textContent="Ошибка загрузки: "+e.message);
+</script>
+</body></html>
